@@ -1,0 +1,149 @@
+Seu SaaS provavelmente tem mais áreas além do PDV (vendas, estoque, financeiro, clientes, produtos, caixa). Liste todas as funcionalidades de cada módulo:
+
+Vendas: criar, cancelar, aplicar desconto, consultar comissões, etc.
+
+Estoque: consultar, ajustar, alertas, movimentações, transferências.
+
+Financeiro: resumo, fluxo de caixa, contas a pagar/receber, extratos.
+
+Clientes: buscar, cadastrar, histórico de compras, fidelidade.
+
+Produtos: buscar, criar, editar, preços, categorias.
+
+Caixa: abrir, fechar, sangria, suprimento.
+
+Relatórios: vendas, estoque, financeiro, desempenho.
+
+Configurações: usuários, permissões, integrações.
+
+Para cada área, defina as ações principais e os parâmetros que o assistente precisará entender. Esse levantamento será a base para o novo sistema de intenções e funções.
+
+2. Migre para uma arquitetura LLM‑first com function calling
+O parser atual (intent-parser.ts) é rápido, mas limitado a palavras‑chave. Para cobrir todas as áreas com linguagem natural fluida, adote:
+
+LLM como cérebro principal (GPT‑4o ou Claude 3.5).
+
+Function calling para executar operações reais no sistema.
+
+Exemplo de estrutura
+typescript
+const functions = [
+  {
+    name: "criar_venda",
+    description: "Registra uma nova venda com produtos e método de pagamento.",
+    parameters: {
+      type: "object",
+      properties: {
+        itens: { type: "array", items: { type: "object", properties: { produto: { type: "string" }, quantidade: { type: "number" } } } },
+        pagamento: { type: "string", enum: ["dinheiro", "pix", "cartão", "crédito", "débito"] }
+      },
+      required: ["itens", "pagamento"]
+    }
+  },
+  // ... outras funções
+];
+O LLM interpreta o comando do usuário, decide qual função chamar, extrai os parâmetros e o sistema executa. Isso elimina a necessidade de manter um parser manual com 17 intenções – o modelo faz o trabalho pesado.
+
+Vantagens
+Cobertura total: qualquer operação pode ser descrita em linguagem natural.
+
+Evolução fácil: basta adicionar novas funções conforme o SaaS cresce.
+
+Resiliência: o LLM lida com variações de idioma, erros de digitação e contexto.
+
+3. Implemente uma base de conhecimento (RAG)
+Para que o assistente entenda não só as operações, mas também as regras de negócio, documentação e dados específicos da empresa, utilize RAG (Retrieval-Augmented Generation).
+
+O que indexar
+Documentos: manuais, FAQs, políticas de desconto, fluxos de caixa.
+
+Dados estruturados: planos de preços, tabelas de produtos, histórico de transações (anonimizado).
+
+Conversas passadas: tickets de suporte resolvidos, para aprender com interações anteriores.
+
+Fluxo
+Usuário pergunta: “Como aplicar um desconto progressivo em vendas?”
+
+O sistema recupera trechos relevantes da base de conhecimento (ex.: trecho do manual sobre descontos).
+
+O LLM gera uma resposta contextualizada, podendo sugerir ou executar uma ação via function calling.
+
+Ferramentas
+Armazenamento vetorial: Pinecone, Weaviate, pgvector, ou o próprio OpenAI Assistants API (que já inclui RAG).
+
+Orquestração: LangChain, LlamaIndex ou diretamente com Assistants API.
+
+4. Aprimore o contexto de sessão e personalização
+Atualmente o histórico é armazenado em memória e perdido ao recarregar. Para um assistente excelente, precisamos de:
+
+Persistência em banco de dados (PostgreSQL, Redis) com identificação por usuário/tenant.
+
+Memória de longo prazo – lembrar preferências, último pedido, produtos favoritos.
+
+Personalização: adaptar respostas com base no perfil (vendedor, gerente, administrador) e nas permissões.
+
+Exemplo
+Gerente: pode executar funções de relatórios e ajustes de estoque.
+
+Vendedor: apenas criar vendas e consultar produtos.
+
+Assistente deve respeitar essas regras via validação de permissão antes de chamar qualquer função.
+
+5. Reforce a segurança e validação
+Operações sensíveis (fechar caixa, cancelar venda, ajustar estoque) continuam exigindo confirmação, mas agora você pode elevar a segurança:
+
+Dupla confirmação (sim/não + motivo).
+
+Log de auditoria detalhado: quem, quando, o quê, e o prompt que gerou a ação.
+
+Rate limiting e validação de autenticação em cada chamada de função.
+
+6. Amplie os canais de interação
+Além da interface web, considere:
+
+WhatsApp / Telegram: usando webhooks para receber comandos e responder via API.
+
+Integração com chatbots de suporte (Intercom, Zendesk).
+
+Comandos de voz (speech‑to‑text) – já mencionado no roadmap.
+
+7. Adote boas práticas de engenharia de prompt
+Crie um prompt de sistema robusto que:
+
+Defina a persona (ex.: “Você é o assistente inteligente do SaaS, especialista em PDV e gestão comercial”).
+
+Instrua o LLM a sempre usar funções para ações concretas, nunca inventar resultados.
+
+Defina limites: “Se não souber, peça esclarecimentos, não invente.”
+
+Inclua a data e hora atual para operações temporais.
+
+Exemplo:
+
+text
+Você é o Assistente Inteligente do Sistema [Nome]. Sua função é ajudar usuários a realizar tarefas de vendas, estoque, financeiro, clientes e relatórios por meio de comandos em linguagem natural.
+
+Regras:
+1. Para qualquer ação que modifique dados (criar, cancelar, ajustar), você deve chamar a função correspondente.
+2. Antes de executar funções sensíveis, confirme com o usuário.
+3. Se um comando for ambíguo, peça esclarecimento.
+4. Utilize a base de conhecimento para responder perguntas sobre regras de negócio ou como fazer algo.
+5. Sempre identifique o usuário (tenant) antes de qualquer operação.
+
+Hoje é {data}.
+8. Teste e itere continuamente
+Testes unitários para cada função e validação de parâmetros (você já tem uma boa base com 37 testes).
+
+Testes de aceitação com LLM: simule centenas de comandos e avalie a acurácia das chamadas de função.
+
+Feedback loop – permita que os usuários avaliem as respostas (👍/👎) e use esses dados para refinar o prompt e a base de conhecimento.
+
+9. Ferramentas recomendadas para a nova arquitetura
+Componente	Sugestão
+LLM	OpenAI GPT-4o, Claude 3.5 Sonnet (via API)
+Function Calling	Suporte nativo da API da OpenAI ou Claude
+RAG + orquestração	OpenAI Assistants API (simples) ou LangChain/LlamaIndex (mais controle)
+Armazenamento vetorial	Pinecone, Weaviate, pgvector (se já usa Postgres)
+Banco de sessão	Redis para cache, PostgreSQL para persistência
+Interface	React com stream de respostas (SSE ou WebSocket)
+Monitoramento	LangSmith, Arize, ou logs estruturados
